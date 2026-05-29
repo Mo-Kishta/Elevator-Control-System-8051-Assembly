@@ -1,0 +1,460 @@
+ORG 00H
+LJMP START_PROG
+
+    MOTOR_IN1 BIT P0.0
+    MOTOR_IN2 BIT P0.1
+    MOTOR_EN  BIT P0.3
+    LED_UP    BIT P1.3   
+    LED_DOWN  BIT P3.7   
+    SH_CP     BIT P0.4   
+    DS_PIN    BIT P0.5   
+    ST_CP     BIT P0.6   
+
+    F1_REQ BIT 20H.0
+    F2_REQ BIT 20H.1
+    F3_REQ BIT 20H.2
+    F4_REQ BIT 20H.3
+    F5_REQ BIT 20H.4
+    F6_REQ BIT 21H.0
+    F7_REQ BIT 21H.1
+    F8_REQ BIT 21H.2
+
+    CURRENT_FLOOR DATA 30H
+    TARGET_FLOOR  DATA 31H
+
+ORG 0030H
+
+START_PROG:
+
+    MOV P2, #0FFH      
+    MOV P1, #0FFH      
+    MOV P3, #00H       
+    MOV 20H, #00H      
+    MOV 21H, #00H
+    CLR MOTOR_EN
+    CLR LED_UP
+    CLR LED_DOWN
+    MOV CURRENT_FLOOR, #1
+    ACALL DISPLAY
+    ACALL UPDATE_FLOOR_LEDS 
+
+IDLE_LOOP:
+
+    ACALL CHECK_INPUTS      
+    ACALL FIND_NEXT_TARGET  
+    MOV A, TARGET_FLOOR
+    JZ IDLE_LOOP            
+    
+    ACALL START_MOVE        
+    SJMP IDLE_LOOP
+
+CHECK_INPUTS:
+
+    JNB P2.0, L_S1
+    JNB P2.1, L_S2
+    JNB P2.2, L_S3
+    JNB P2.3, L_S4
+    JNB P2.4, L_S5
+    JNB P2.5, L_S6
+    JNB P2.6, L_S7
+    JNB P2.7, L_S8
+    ACALL KEYPAD_SCAN
+    SJMP UPDATE_EXIT
+
+L_S1: 
+
+    SETB F1_REQ
+    SJMP UPDATE_EXIT
+L_S2:
+
+    SETB F2_REQ
+    SJMP UPDATE_EXIT
+L_S3:
+
+    SETB F3_REQ
+    SJMP UPDATE_EXIT
+L_S4:
+
+    SETB F4_REQ
+    SJMP UPDATE_EXIT
+L_S5: 
+
+    SETB F5_REQ
+    SJMP UPDATE_EXIT
+L_S6:
+
+    SETB F6_REQ
+    SJMP UPDATE_EXIT
+L_S7: 
+
+    SETB F7_REQ
+    SJMP UPDATE_EXIT
+L_S8: 
+
+    SETB F8_REQ
+
+UPDATE_EXIT:
+
+    ACALL UPDATE_FLOOR_LEDS 
+    RET
+
+FIND_NEXT_TARGET:
+
+    MOV R4, #0FFH
+    MOV R5, #0
+    
+    JNB F1_REQ, CHK_F2
+    MOV R6, #1
+    ACALL CHECK_DISTANCE
+	
+CHK_F2:
+
+    JNB F2_REQ, CHK_F3
+    MOV R6, #2
+    ACALL CHECK_DISTANCE
+	
+CHK_F3:
+
+    JNB F3_REQ, CHK_F4
+    MOV R6, #3
+    ACALL CHECK_DISTANCE
+	
+CHK_F4:
+
+    JNB F4_REQ, CHK_F5
+    MOV R6, #4
+    ACALL CHECK_DISTANCE
+	
+CHK_F5:
+
+    JNB F5_REQ, CHK_F6
+    MOV R6, #5
+    ACALL CHECK_DISTANCE
+	
+CHK_F6:
+
+    JNB F6_REQ, CHK_F7
+    MOV R6, #6
+    ACALL CHECK_DISTANCE
+	
+CHK_F7:
+
+    JNB F7_REQ, CHK_F8
+    MOV R6, #7
+    ACALL CHECK_DISTANCE
+	
+CHK_F8:
+
+    JNB F8_REQ, DONE_FIND
+    MOV R6, #8
+    ACALL CHECK_DISTANCE
+	
+DONE_FIND:
+
+    MOV TARGET_FLOOR, R5
+    RET
+
+CHECK_DISTANCE:
+
+    MOV A, CURRENT_FLOOR
+    CLR C
+    SUBB A, R6
+    JNC POS_DIST
+    CPL A
+    INC A
+	
+POS_DIST:
+
+    MOV B, A            
+    CLR C
+    SUBB A, R4          
+    JNC SKIP_UPDATE
+    MOV A, B            
+    MOV R4, A           
+    MOV A, R6           
+    MOV R5, A 
+	
+SKIP_UPDATE:
+
+    RET
+
+START_MOVE:
+
+    MOV A, CURRENT_FLOOR
+    XRL A, TARGET_FLOOR
+    JZ ARRIVED_QUICK    
+    
+    CLR C
+    MOV A, CURRENT_FLOOR
+    SUBB A, TARGET_FLOOR
+    JC GOING_UP
+    CLR MOTOR_IN1
+    SETB MOTOR_IN2
+    SETB LED_DOWN
+    CLR LED_UP
+    SJMP MOVING_PROC
+	
+GOING_UP:
+
+    SETB MOTOR_IN1
+    CLR MOTOR_IN2
+    SETB LED_UP
+    CLR LED_DOWN
+	
+MOVING_PROC:
+
+    SETB MOTOR_EN
+	
+MOVE_LOOP:
+
+    ACALL DELAY
+    ACALL CHECK_INPUTS      
+    ACALL CHECK_PASSING_FLOOR
+    MOV A, CURRENT_FLOOR
+    CJNE A, 31H, UPDATE_POS 
+    SJMP REACHED_TARGET
+	
+UPDATE_POS:
+
+    CLR C
+    MOV A, CURRENT_FLOOR
+    SUBB A, TARGET_FLOOR
+    JC INC_FLOOR
+    DEC CURRENT_FLOOR
+    SJMP DISP_UPDATE
+	
+INC_FLOOR:
+
+    INC CURRENT_FLOOR
+	
+DISP_UPDATE:
+
+    ACALL DISPLAY
+    SJMP MOVE_LOOP
+
+ARRIVED_QUICK:
+
+    ACALL CLEAR_TARGET_FLAG
+    RET
+
+REACHED_TARGET:
+
+    CLR MOTOR_EN        
+    CLR LED_UP
+    CLR LED_DOWN
+    ACALL DELAY         
+    ACALL CLEAR_TARGET_FLAG 
+    ACALL UPDATE_FLOOR_LEDS 
+    RET
+
+CHECK_PASSING_FLOOR:
+
+    MOV A, CURRENT_FLOOR
+    CJNE A, #1, CPF_2
+    JB F1_REQ, STOP_NOW
+    RET
+	
+CPF_2:
+
+    CJNE A, #2, CPF_3
+    JB F2_REQ, STOP_NOW
+    RET
+	
+CPF_3:
+
+    CJNE A, #3, CPF_4
+    JB F3_REQ, STOP_NOW
+    RET
+	
+CPF_4:
+
+    CJNE A, #4, CPF_5
+    JB F4_REQ, STOP_NOW
+    RET
+	
+CPF_5:
+
+    CJNE A, #5, CPF_6
+    JB F5_REQ, STOP_NOW
+    RET
+	
+CPF_6:
+
+    CJNE A, #6, CPF_7
+    JB F6_REQ, STOP_NOW
+    RET
+	
+CPF_7:
+
+    CJNE A, #7, CPF_8
+    JB F7_REQ, STOP_NOW
+    RET
+	
+CPF_8:
+
+    JB F8_REQ, STOP_NOW
+    RET
+	
+STOP_NOW:
+
+    MOV TARGET_FLOOR, A
+    RET
+
+CLEAR_TARGET_FLAG:
+
+    MOV A, TARGET_FLOOR
+    CJNE A, #1, FL_2
+    CLR F1_REQ
+    RET
+	
+FL_2: 
+
+    CJNE A, #2, FL_3
+    CLR F2_REQ
+    RET
+	
+FL_3: 
+
+    CJNE A, #3, FL_4
+    CLR F3_REQ
+    RET
+	
+FL_4:
+
+    CJNE A, #4, FL_5
+    CLR F4_REQ
+    RET
+	
+FL_5: 
+
+    CJNE A, #5, FL_6
+    CLR F5_REQ
+    RET
+	
+FL_6: 
+
+    CJNE A, #6, FL_7
+    CLR F6_REQ
+    RET
+	
+FL_7: 
+
+    CJNE A, #7, FL_8
+    CLR F7_REQ
+    RET
+	
+FL_8:
+
+    CLR F8_REQ
+    RET
+
+UPDATE_FLOOR_LEDS:
+
+    MOV C, F8_REQ
+    ACALL SEND_BIT
+    MOV C, F7_REQ
+    ACALL SEND_BIT
+    MOV C, F6_REQ
+    ACALL SEND_BIT
+    MOV C, F5_REQ
+    ACALL SEND_BIT
+    MOV C, F4_REQ
+    ACALL SEND_BIT
+    MOV C, F3_REQ
+    ACALL SEND_BIT
+    MOV C, F2_REQ
+    ACALL SEND_BIT
+    MOV C, F1_REQ
+    ACALL SEND_BIT
+    SETB ST_CP
+    NOP
+    CLR ST_CP
+    RET
+
+SEND_BIT:
+
+    MOV DS_PIN, C
+    NOP
+    SETB SH_CP
+    NOP
+    CLR SH_CP
+    RET
+
+DISPLAY:
+
+    MOV DPTR, #SEG_TABLE
+    MOV A, CURRENT_FLOOR
+    MOVC A, @A+DPTR
+    MOV R7, A
+    MOV A, P3
+    ANL A, #80H
+    ORL A, R7
+    MOV P3, A
+    RET
+
+KEYPAD_SCAN:
+
+    CLR P1.0
+    JNB P1.4, KEY_1
+    JNB P1.5, KEY_4
+    JNB P1.6, KEY_7
+    SETB P1.0
+    CLR P1.1
+    JNB P1.4, KEY_2
+    JNB P1.5, KEY_5
+    JNB P1.6, KEY_8
+    SETB P1.1
+    RET
+
+KEY_1: 
+
+    SETB F1_REQ
+    RET
+	 
+KEY_2: 
+
+    SETB F2_REQ
+    RET
+	
+KEY_3: 
+
+    SETB F3_REQ
+    RET
+	
+KEY_4: 
+
+    SETB F4_REQ
+    RET
+	
+KEY_5: 
+
+    SETB F5_REQ
+    RET
+	
+KEY_6:
+
+    SETB F6_REQ
+    RET
+	 
+KEY_7:
+
+    SETB F7_REQ
+    RET 
+	
+KEY_8: 
+ 
+    SETB F8_REQ
+    RET
+
+DELAY:
+    MOV R1, #15 
+D_L1: MOV R2, #255
+D_L2: MOV R3, #255
+D_L3: DJNZ R3, D_L3
+      DJNZ R2, D_L2
+      DJNZ R1, D_L1
+      RET
+
+ORG 400H
+SEG_TABLE: DB 00H, 06H, 5BH, 4FH, 66H, 6DH, 7DH, 07H, 7FH
+END
